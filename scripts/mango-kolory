@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mode_file=${XDG_RUNTIME_DIR:?}/mango-kolory.mode
+unit=mango-kolory.service
+engine=${MANGO_KOLORY_WLSUNSET:-wlsunset}
+latitude=${MANGO_KOLORY_LATITUDE:-53.3}
+longitude=${MANGO_KOLORY_LONGITUDE:--6.3}
+output=${MANGO_KOLORY_OUTPUT:-}
+outputs=()
+if [[ -n $output ]]; then
+    outputs=(-o "$output")
+fi
+
+case ${1:-status} in
+    auto|dzien|noc)
+        tmp=$(mktemp "${mode_file}.XXXXXX")
+        printf '%s\n' "$1" > "$tmp"
+        mv -f "$tmp" "$mode_file"
+        systemctl --user restart "$unit"
+        ;;
+    status)
+        printf 'Tryb: %s\n' "$(cat "$mode_file" 2>/dev/null || printf auto)"
+        systemctl --user is-active "$unit"
+        line=$(journalctl --user -u "$unit" -n 40 --no-pager -o cat |
+            awk '/setting temperature to/{last=$0} END {print last}')
+        if [[ -n $line ]]; then
+            printf '%s\n' "$line"
+        fi
+        ;;
+    --service)
+        mode=$(cat "$mode_file" 2>/dev/null || printf auto)
+        case $mode in
+            auto) exec "$engine" "${outputs[@]}" -l "$latitude" -L "$longitude" -T 6500 -t 4500 ;;
+            dzien) exec "$engine" "${outputs[@]}" -l "$latitude" -L "$longitude" -T 6501 -t 6500 ;;
+            noc) exec "$engine" "${outputs[@]}" -l "$latitude" -L "$longitude" -T 3501 -t 3500 ;;
+        esac
+        ;;
+    *)
+        printf 'Użycie: mango-kolory [auto|dzien|noc|status]\n' >&2
+        exit 2
+        ;;
+esac

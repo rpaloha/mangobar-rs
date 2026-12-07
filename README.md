@@ -36,6 +36,38 @@ space for windows.
 
 Some icons require a font with Nerd Fonts glyphs.
 
+## Day and night screen colors
+
+The optional sun button opens Auto, Day, and Night controls. The helper uses
+`wlsunset` and requires MangoWC's Wayland gamma-control support. It also works
+from the terminal without MangoBar.
+
+Install `wlsunset`, then install the helper and user service:
+
+```sh
+install -Dm755 scripts/mango-kolory ~/.local/bin/mango-kolory
+install -Dm644 scripts/mango-kolory.service ~/.config/systemd/user/mango-kolory.service
+systemctl --user daemon-reload
+systemctl --user enable --now mango-kolory.service
+```
+
+Disable any existing night-light service before starting this one.
+Restart MangoBar after installing the helper so the sun button appears.
+
+Auto uses 6500 K during the day and 4500 K at night. It defaults to Dublin and
+applies to all outputs. To override the location or select a specific monitor,
+create `~/.config/mango-kolory.conf` with your own coordinates and output name:
+
+```ini
+MANGO_KOLORY_LATITUDE=53.3
+MANGO_KOLORY_LONGITUDE=-6.3
+MANGO_KOLORY_OUTPUT=DP-3
+```
+
+Apply changes with `systemctl --user restart mango-kolory.service`.
+Use `~/.local/bin/mango-kolory auto`, `dzien` (6500 K), `noc` (3500 K), or
+`status` from the terminal.
+
 ## Contributing
 
 Issues and pull requests are welcome. You can also fork the repository and

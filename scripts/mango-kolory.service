@@ -1,0 +1,14 @@
+[Unit]
+Description=Kolory dzień/noc dla MangoWC
+PartOf=graphical-session.target
+After=graphical-session.target
+Conflicts=wlsunset.service
+
+[Service]
+EnvironmentFile=-%h/.config/mango-kolory.conf
+ExecStart=%h/.local/bin/mango-kolory --service
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

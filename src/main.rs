@@ -1,4 +1,5 @@
 mod metrics;
+mod screen_colors;
 mod tray;
 
 use gtk::{gio, glib, prelude::*};
@@ -227,6 +228,9 @@ fn build(app: &gtk::Application) {
     right.append(&network);
     right.append(&cpu);
     right.append(&clock);
+    if glib::home_dir().join(".local/bin/mango-kolory").is_file() {
+        right.append(&screen_colors::build());
+    }
     right.append(&memory);
     right.append(&audio);
     bar.set_end_widget(Some(&right));
