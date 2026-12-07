@@ -18,7 +18,7 @@ cargo build --release --locked
 ./target/release/mangobar-rs
 ```
 
-The bar appears at the top of the screen as an overlay. It does not reserve
+The bar appears at the bottom of the screen as an overlay. It does not reserve
 space for windows.
 
 - The optional **APPS** button runs
@@ -35,6 +35,16 @@ space for windows.
   are still pending.
 
 Some icons require a font with Nerd Fonts glyphs.
+
+## Calendar and timer
+
+Click the date to open the month calendar. Choose **Cały rok** to browse the
+year view. The calendar marks recurring public holidays in the Republic of
+Ireland from 2023 onward.
+
+Click **Timer** to set a countdown from 1 to 180 minutes. When it expires, the
+bar shows **CZAS!**. For an audible alarm install PipeWire's `pw-play`. Desktop
+notifications use `notify-send` and a running notification daemon.
 
 ## Day and night screen colors
 

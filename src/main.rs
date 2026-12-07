@@ -1,11 +1,13 @@
+mod holidays;
 mod metrics;
 mod screen_colors;
+mod timer;
 mod tray;
 
 use gtk::{gio, glib, prelude::*};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use serde::Deserialize;
-use std::{ffi::OsStr, time::Duration};
+use std::{cell::Cell, ffi::OsStr, rc::Rc, time::Duration};
 
 #[derive(Deserialize)]
 struct MonitorList {
@@ -147,10 +149,12 @@ async fn follow_mango(tags: gtk::Box, layout: gtk::Label, title: gtk::Label, hid
     }
 }
 
-fn update_clocks(date: &gtk::Label, clock: &gtk::Label) {
+fn update_clocks(date: &gtk::MenuButton, clock: &gtk::Label) {
     if let Ok(now) = glib::DateTime::now_local() {
         if let Ok(text) = now.format(" %b%d·%A") {
-            update_label(date, &text);
+            if date.label().as_deref() != Some(text.as_str()) {
+                date.set_label(&text);
+            }
         }
         if let Ok(text) = now.format(" %H:%M") {
             update_label(clock, &text);
@@ -164,6 +168,153 @@ fn label(text: &str, class: &str) -> gtk::Label {
     label
 }
 
+fn calendar_grid() -> gtk::Calendar {
+    let calendar = gtk::Calendar::new();
+    calendar.set_show_heading(false);
+    calendar.set_can_target(false);
+    calendar.set_focusable(false);
+    calendar
+}
+
+fn year_grid(year: i32, now: &glib::DateTime) -> gtk::Grid {
+    let grid = gtk::Grid::builder()
+        .column_spacing(12)
+        .row_spacing(10)
+        .column_homogeneous(true)
+        .build();
+    for month in 1..=12 {
+        let Ok(first_day) = glib::DateTime::from_local(year, month, 1, 12, 0, 0.0) else {
+            continue;
+        };
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        card.add_css_class("year-month");
+        if let Ok(name) = first_day.format("%B") {
+            card.append(&label(&name, "month-heading"));
+        }
+        let calendar = calendar_grid();
+        if year == now.year() && month == now.month() {
+            card.add_css_class("current-month");
+            calendar.select_day(now);
+        } else {
+            calendar.select_day(&first_day);
+        }
+        holidays::mark_irish_holidays(&calendar, &first_day);
+        card.append(&calendar);
+        let index = month - 1;
+        grid.attach(&card, index % 4, index / 4, 1, 1);
+    }
+    grid
+}
+
+fn month_picker() -> gtk::MenuButton {
+    let calendar = calendar_grid();
+    let heading = label("", "month-heading");
+    let toggle = gtk::ToggleButton::with_label("Cały rok");
+    toggle.add_css_class("calendar-view-toggle");
+
+    let previous = gtk::Button::with_label("‹");
+    previous.set_tooltip_text(Some("Poprzedni rok"));
+    previous.add_css_class("calendar-view-toggle");
+    let next = gtk::Button::with_label("›");
+    next.set_tooltip_text(Some("Następny rok"));
+    next.add_css_class("calendar-view-toggle");
+    let navigation = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    navigation.append(&previous);
+    navigation.append(&next);
+    navigation.set_visible(false);
+
+    let header = gtk::CenterBox::new();
+    header.set_start_widget(Some(&navigation));
+    header.set_center_widget(Some(&heading));
+    header.set_end_widget(Some(&toggle));
+
+    let year = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .min_content_width(460)
+        .propagate_natural_width(true)
+        .propagate_natural_height(true)
+        .build();
+    let views = gtk::Stack::new();
+    views.set_hhomogeneous(false);
+    views.set_vhomogeneous(false);
+    views.add_named(&calendar, Some("month"));
+    views.add_named(&year, Some("year"));
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.append(&header);
+    content.append(&views);
+    content.append(&label("Święto publiczne w Irlandii", "holiday-legend"));
+
+    let show_month = {
+        let (calendar, heading, views) = (calendar.clone(), heading.clone(), views.clone());
+        move || {
+            if let Ok(now) = glib::DateTime::now_local() {
+                calendar.select_day(&now);
+                holidays::mark_irish_holidays(&calendar, &now);
+                if let Ok(month) = now.format("%B %Y") {
+                    heading.set_label(&month);
+                }
+            }
+            views.set_visible_child(&calendar);
+        }
+    };
+    let displayed_year = Rc::new(Cell::new(0));
+    let show_year = {
+        let (heading, year, displayed_year) =
+            (heading.clone(), year.clone(), displayed_year.clone());
+        move |requested, now: &glib::DateTime| {
+            let requested = i32::clamp(requested, 1, 9999);
+            displayed_year.set(requested);
+            heading.set_label(&requested.to_string());
+            year.set_child(Some(&year_grid(requested, now)));
+        }
+    };
+    for (control, offset) in [(previous, -1), (next, 1)] {
+        let displayed_year = displayed_year.clone();
+        let show_year = show_year.clone();
+        control.connect_clicked(move |_| {
+            if let Ok(now) = glib::DateTime::now_local() {
+                show_year(displayed_year.get() + offset, &now);
+            }
+        });
+    }
+    toggle.connect_toggled({
+        let show_month = show_month.clone();
+        move |toggle| {
+            if toggle.is_active() {
+                if let Ok(now) = glib::DateTime::now_local() {
+                    show_year(now.year() + 1, &now);
+                    navigation.set_visible(true);
+                    views.set_visible_child(&year);
+                    toggle.set_label("Miesiąc");
+                }
+            } else {
+                navigation.set_visible(false);
+                show_month();
+                toggle.set_label("Cały rok");
+            }
+        }
+    });
+
+    let popover = gtk::Popover::new();
+    popover.add_css_class("month-popover");
+    popover.set_position(gtk::PositionType::Top);
+    popover.set_child(Some(&content));
+    popover.connect_show(move |_| {
+        if toggle.is_active() {
+            toggle.set_active(false);
+        } else {
+            show_month();
+        }
+    });
+
+    let button = gtk::MenuButton::new();
+    button.add_css_class("date-trigger");
+    button.set_tooltip_text(Some("Pokaż bieżący miesiąc"));
+    button.set_popover(Some(&popover));
+    button
+}
+
 fn build(app: &gtk::Application) {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
@@ -174,7 +325,7 @@ fn build(app: &gtk::Application) {
     window.set_layer(Layer::Overlay);
     window.set_keyboard_mode(KeyboardMode::None);
     window.set_exclusive_zone(0);
-    for edge in [Edge::Left, Edge::Right, Edge::Top] {
+    for edge in [Edge::Left, Edge::Right, Edge::Bottom] {
         window.set_anchor(edge, true);
     }
 
@@ -184,7 +335,8 @@ fn build(app: &gtk::Application) {
     bar.add_css_class("bar");
 
     let left = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let apps = gtk::Button::with_label("󰍉 APPS");
+    let apps = gtk::Button::with_label("\u{f303}");
+    apps.set_tooltip_text(Some("Otwórz aplikacje"));
     apps.add_css_class("apps");
     apps.connect_clicked(|_| {
         let launcher = glib::home_dir().join(".local/bin/fzf-ultra");
@@ -201,7 +353,7 @@ fn build(app: &gtk::Application) {
     left.append(&title);
     bar.set_start_widget(Some(&left));
 
-    let date = label("", "date");
+    let date = month_picker();
     let clock = label("", "chip");
     update_clocks(&date, &clock);
     glib::timeout_add_seconds_local(1, {
@@ -228,6 +380,7 @@ fn build(app: &gtk::Application) {
     right.append(&network);
     right.append(&cpu);
     right.append(&clock);
+    right.append(&timer::build());
     if glib::home_dir().join(".local/bin/mango-kolory").is_file() {
         right.append(&screen_colors::build());
     }
@@ -236,7 +389,13 @@ fn build(app: &gtk::Application) {
     bar.set_end_widget(Some(&right));
     window.set_child(Some(&bar));
     let style = gtk::CssProvider::new();
-    style.load_from_data(include_str!("../style.css"));
+    let mut css = include_str!("../style.css").to_owned();
+    let theme = glib::user_config_dir().join("mangobar-rs/calendar.css");
+    if let Ok(theme_css) = std::fs::read_to_string(theme) {
+        css.push('\n');
+        css.push_str(&theme_css);
+    }
+    style.load_from_data(&css);
     gtk::style_context_add_provider_for_display(
         &gtk::prelude::WidgetExt::display(&window),
         &style,
