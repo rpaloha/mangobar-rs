@@ -4,6 +4,7 @@ use std::{
     collections::HashMap,
     io::{Seek, Write},
     os::fd::AsFd,
+    path::PathBuf,
     process::Command,
 };
 use wayland_client::{
@@ -157,7 +158,13 @@ fn interpolate(low: [u32; 3], high: [u32; 3], offset: u16, span: u32) -> [u32; 3
     std::array::from_fn(|i| low[i] + (high[i] - low[i]) * u32::from(offset) / span)
 }
 
-pub fn run(mode: Mode, latitude: f64, longitude: f64, selected: Option<String>) -> Result<()> {
+pub fn run(
+    mode: Mode,
+    latitude: f64,
+    longitude: f64,
+    temperatures: [u16; 2],
+    selected: Option<String>,
+) -> Result<()> {
     let connection = Connection::connect_to_env()?;
     let mut queue = connection.new_event_queue();
     let handle = queue.handle();
@@ -170,6 +177,8 @@ pub fn run(mode: Mode, latitude: f64, longitude: f64, selected: Option<String>) 
         .ok_or("kompozytor nie udostępnia wlr-gamma-control")?;
     queue.roundtrip(&mut state)?;
 
+    let runtime_dir = std::env::var_os("RUNTIME_DIRECTORY").map(PathBuf::from);
+    let mut published_phase = None;
     let mut ready = false;
     loop {
         queue.dispatch_pending(&mut state)?;
@@ -190,7 +199,7 @@ pub fn run(mode: Mode, latitude: f64, longitude: f64, selected: Option<String>) 
             queue.roundtrip(&mut state)?;
         }
 
-        let temperature = mode.temperature(latitude, longitude);
+        let (temperature, is_day) = mode.colors(latitude, longitude, temperatures);
         let mut changed = false;
         for output in state.outputs.values_mut() {
             if let (Some(control), Some(size)) = (&output.control, output.size) {
@@ -210,6 +219,14 @@ pub fn run(mode: Mode, latitude: f64, longitude: f64, selected: Option<String>) 
             .any(|o| o.control.is_some() && o.temperature.is_some());
         if changed && applied {
             println!("setting temperature to {temperature} K");
+        }
+        if applied && published_phase != Some(is_day) {
+            if let Some(directory) = &runtime_dir {
+                let mut file = tempfile::NamedTempFile::new_in(directory)?;
+                writeln!(file, "{}", if is_day { "day" } else { "night" })?;
+                file.persist(directory.join("phase"))?;
+            }
+            published_phase = Some(is_day);
         }
         if !ready {
             if !applied {

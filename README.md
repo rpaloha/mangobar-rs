@@ -48,9 +48,9 @@ notifications use `notify-send` and a running notification daemon.
 
 ## Day and night screen colors
 
-The optional sun button opens Auto, Day, and Night controls. The standalone
-Rust helper uses MangoWC's Wayland gamma-control protocol and also works from
-the terminal without MangoBar.
+The optional color button shows a sun or moon according to the active phase.
+Click it to open Auto, Day, and Night controls. The standalone Rust helper uses
+MangoWC's Wayland gamma-control protocol and also works without MangoBar.
 
 Disable any existing night-light service before starting this one. Build and
 install the helper and user service:
@@ -77,10 +77,15 @@ create `~/.config/mango-kolory.conf` with your own coordinates and output name:
 MANGO_KOLORY_LATITUDE=53.3
 MANGO_KOLORY_LONGITUDE=-6.3
 MANGO_KOLORY_OUTPUT=DP-3
+MANGO_KOLORY_DAY_K=6500
+MANGO_KOLORY_AUTO_NIGHT_K=4500
 ```
 
+Both temperature settings accept 3500–6500 K. The day setting applies to Auto
+and Day, and the automatic night setting applies to Auto only.
+
 Apply changes with `systemctl --user restart mango-kolory.service`.
-Use `~/.local/bin/mango-kolory auto`, `dzien` (6500 K), `noc` (3500 K), or
+Use `~/.local/bin/mango-kolory auto`, `dzien` (day setting), `noc` (3500 K), or
 `status` from the terminal.
 
 ## Contributing

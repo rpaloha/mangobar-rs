@@ -31,11 +31,16 @@ impl Mode {
         }
     }
 
-    fn temperature(self, latitude: f64, longitude: f64) -> u16 {
+    fn colors(self, latitude: f64, longitude: f64, [day, night]: [u16; 2]) -> (u16, bool) {
         match self {
-            Self::Auto => solar::temperature(chrono::Utc::now(), latitude, longitude),
-            Self::Day => 6500,
-            Self::Night => 3500,
+            Self::Auto => {
+                let daylight = solar::daylight_fraction(chrono::Utc::now(), latitude, longitude);
+                let offset = f64::from(day - night) * daylight;
+                let temperature = night + ((offset / 10.0).round() as u16 * 10).min(day - night);
+                (temperature, daylight >= 0.5)
+            }
+            Self::Day => (day, true),
+            Self::Night => (3500, false),
         }
     }
 }
@@ -61,6 +66,19 @@ fn coordinate(variable: &str, default: f64, limit: f64) -> Result<f64> {
     }
 }
 
+fn temperature_setting(variable: &str, default: u16) -> Result<u16> {
+    let value = match env::var(variable) {
+        Ok(value) => value.parse::<u16>()?,
+        Err(env::VarError::NotPresent) => default,
+        Err(error) => return Err(error.into()),
+    };
+    if (3500..=6500).contains(&value) {
+        Ok(value)
+    } else {
+        Err(format!("{variable} musi mieścić się w zakresie od 3500 do 6500 K").into())
+    }
+}
+
 fn run() -> Result<()> {
     let argument = env::args().nth(1).unwrap_or_else(|| "status".into());
     if matches!(argument.as_str(), "--help" | "-h") {
@@ -71,14 +89,22 @@ fn run() -> Result<()> {
     let runtime = env::var_os("XDG_RUNTIME_DIR").ok_or("brak XDG_RUNTIME_DIR")?;
     let path = Path::new(&runtime).join("mango-kolory.mode");
     match argument.as_str() {
-        "--service" => gamma::run(
-            current_mode(&path)?,
-            coordinate("MANGO_KOLORY_LATITUDE", 53.3, 90.0)?,
-            coordinate("MANGO_KOLORY_LONGITUDE", -6.3, 180.0)?,
-            env::var("MANGO_KOLORY_OUTPUT")
-                .ok()
-                .filter(|name| !name.is_empty()),
-        ),
+        "--service" => {
+            let day = temperature_setting("MANGO_KOLORY_DAY_K", 6500)?;
+            let night = temperature_setting("MANGO_KOLORY_AUTO_NIGHT_K", 4500)?;
+            if night > day {
+                return Err("temperatura nocna automatu nie może przekraczać dziennej".into());
+            }
+            gamma::run(
+                current_mode(&path)?,
+                coordinate("MANGO_KOLORY_LATITUDE", 53.3, 90.0)?,
+                coordinate("MANGO_KOLORY_LONGITUDE", -6.3, 180.0)?,
+                [day, night],
+                env::var("MANGO_KOLORY_OUTPUT")
+                    .ok()
+                    .filter(|name| !name.is_empty()),
+            )
+        }
         "status" => {
             println!("Tryb: {}", current_mode(&path)?.name());
             let status = Command::new("systemctl")

@@ -8,6 +8,7 @@ Conflicts=wlsunset.service
 Type=notify
 NotifyAccess=all
 TimeoutStartSec=10
+RuntimeDirectory=mango-kolory
 EnvironmentFile=-%h/.config/mango-kolory.conf
 ExecStart=%h/.local/bin/mango-kolory --service
 Restart=on-failure

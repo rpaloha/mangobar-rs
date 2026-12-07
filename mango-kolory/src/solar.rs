@@ -1,7 +1,7 @@
 use chrono::{DateTime, Datelike, Timelike, Utc};
 use std::f64::consts::TAU;
 
-pub fn temperature(time: DateTime<Utc>, latitude: f64, longitude: f64) -> u16 {
+pub fn daylight_fraction(time: DateTime<Utc>, latitude: f64, longitude: f64) -> f64 {
     // NOAA fractional-year approximation for the equation of time and solar declination.
     let minutes = f64::from(time.num_seconds_from_midnight()) / 60.0;
     let days = if time.date_naive().leap_year() {
@@ -28,8 +28,7 @@ pub fn temperature(time: DateTime<Utc>, latitude: f64, longitude: f64) -> u16 {
     .asin()
     .to_degrees();
     // Transition from twilight to daylight, including the horizon correction.
-    let daylight = ((elevation + 6.833) / 9.0).clamp(0.0, 1.0);
-    4500 + 10 * (daylight * 200.0).round() as u16
+    ((elevation + 6.833) / 9.0).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -40,22 +39,22 @@ mod tests {
     #[test]
     fn dublin_winter_has_a_gradual_morning_transition() {
         let temp = |hour, minute| {
-            temperature(
+            daylight_fraction(
                 Utc.with_ymd_and_hms(2026, 12, 7, hour, minute, 0).unwrap(),
                 53.3,
                 -6.3,
             )
         };
-        assert_eq!(temp(2, 0), 4500);
-        assert!(temp(8, 0) > 4500 && temp(8, 0) < 6500);
-        assert_eq!(temp(12, 0), 6500);
-        assert_eq!(temp(20, 0), 4500);
+        assert_eq!(temp(2, 0), 0.0);
+        assert!(temp(8, 0) > 0.0 && temp(8, 0) < 1.0);
+        assert_eq!(temp(12, 0), 1.0);
+        assert_eq!(temp(20, 0), 0.0);
     }
 
     #[test]
     fn polar_day_and_night_need_no_sunrise_event() {
         let at_noon = |month| Utc.with_ymd_and_hms(2026, month, 21, 12, 0, 0).unwrap();
-        assert_eq!(temperature(at_noon(6), 85.0, 0.0), 6500);
-        assert_eq!(temperature(at_noon(12), 85.0, 0.0), 4500);
+        assert_eq!(daylight_fraction(at_noon(6), 85.0, 0.0), 1.0);
+        assert_eq!(daylight_fraction(at_noon(12), 85.0, 0.0), 0.0);
     }
 }

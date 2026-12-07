@@ -1,11 +1,21 @@
 use gtk::{gio, glib, prelude::*};
-use std::ffi::OsStr;
+use std::{ffi::OsStr, fs};
 
 pub fn build() -> gtk::MenuButton {
     let menu = gtk::MenuButton::builder()
         .icon_name("weather-clear-symbolic")
         .tooltip_text("Temperatura barwowa ekranu")
         .build();
+    update_icon(&menu);
+    let weak_menu = menu.downgrade();
+    glib::timeout_add_seconds_local(1, move || {
+        let Some(menu) = weak_menu.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        update_icon(&menu);
+        glib::ControlFlow::Continue
+    });
+
     let popover = gtk::Popover::new();
     let controls = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let error = gtk::Label::new(None);
@@ -58,4 +68,17 @@ pub fn build() -> gtk::MenuButton {
     popover.set_child(Some(&controls));
     menu.set_popover(Some(&popover));
     menu
+}
+
+fn update_icon(menu: &gtk::MenuButton) {
+    let path = glib::user_runtime_dir().join("mango-kolory/phase");
+    let phase = fs::read_to_string(path).unwrap_or_default();
+    let icon = if phase.trim() == "night" {
+        "weather-clear-night-symbolic"
+    } else {
+        "weather-clear-symbolic"
+    };
+    if menu.icon_name().as_deref() != Some(icon) {
+        menu.set_icon_name(icon);
+    }
 }
