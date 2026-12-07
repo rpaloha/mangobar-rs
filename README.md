@@ -48,21 +48,26 @@ notifications use `notify-send` and a running notification daemon.
 
 ## Day and night screen colors
 
-The optional sun button opens Auto, Day, and Night controls. The helper uses
-`wlsunset` and requires MangoWC's Wayland gamma-control support. It also works
-from the terminal without MangoBar.
+The optional sun button opens Auto, Day, and Night controls. The standalone
+Rust helper uses MangoWC's Wayland gamma-control protocol and also works from
+the terminal without MangoBar.
 
-Install `wlsunset`, then install the helper and user service:
+Disable any existing night-light service before starting this one. Build and
+install the helper and user service:
 
 ```sh
-install -Dm755 scripts/mango-kolory ~/.local/bin/mango-kolory
+cargo build --manifest-path mango-kolory/Cargo.toml --release --locked
+install -Dm755 mango-kolory/target/release/mango-kolory ~/.local/bin/mango-kolory
 install -Dm644 scripts/mango-kolory.service ~/.config/systemd/user/mango-kolory.service
 systemctl --user daemon-reload
 systemctl --user enable --now mango-kolory.service
 ```
 
-Disable any existing night-light service before starting this one.
-Restart MangoBar after installing the helper so the sun button appears.
+If upgrading from the shell version, run the same installation commands,
+then run `systemctl --user restart mango-kolory.service` to replace the running
+helper. The Rust version no longer requires `wlsunset`.
+
+Restart MangoBar after a first installation so the sun button appears.
 
 Auto uses 6500 K during the day and 4500 K at night. It defaults to Dublin and
 applies to all outputs. To override the location or select a specific monitor,

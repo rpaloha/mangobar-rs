@@ -1,0 +1,12 @@
+[package]
+name = "mango-kolory"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["now"] }
+rustix = { version = "1", features = ["event"] }
+tempfile = "3"
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }

@@ -5,6 +5,9 @@ After=graphical-session.target
 Conflicts=wlsunset.service
 
 [Service]
+Type=notify
+NotifyAccess=all
+TimeoutStartSec=10
 EnvironmentFile=-%h/.config/mango-kolory.conf
 ExecStart=%h/.local/bin/mango-kolory --service
 Restart=on-failure
