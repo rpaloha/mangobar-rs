@@ -101,25 +101,44 @@ pub fn build() -> gtk::Box {
         let container = container.clone();
         async move {
             let mut watcher = None;
-            let mut previous = Vec::new();
+            let mut owner = None;
+            let mut registered = Vec::new();
+            let mut buttons = Vec::new();
             loop {
                 if watcher.is_none() {
                     watcher = proxy(WATCHER, "/StatusNotifierWatcher", WATCHER).await;
                 }
-                let registered = watcher
+                let active_watcher = watcher
                     .as_ref()
-                    .and_then(|watcher| {
+                    .and_then(|watcher| watcher.name_owner().map(|name| (watcher, name)));
+                let next_registered = active_watcher
+                    .as_ref()
+                    .and_then(|(watcher, _)| {
                         property::<Vec<String>>(watcher, "RegisteredStatusNotifierItems")
                     })
                     .unwrap_or_default();
-                if previous != registered {
-                    crate::clear(&container);
-                    for id in &registered {
-                        if let Some(button) = button(id).await {
-                            container.append(&button);
-                        }
+                let next_owner = active_watcher.map(|(_, name)| name);
+                // A replacement watcher can expose the same item IDs as its predecessor.
+                let mut changed = owner != next_owner || registered != next_registered;
+                if changed {
+                    owner = next_owner;
+                    registered = next_registered;
+                    buttons.clear();
+                    buttons.resize_with(registered.len(), || None);
+                }
+                for (id, slot) in registered.iter().zip(&mut buttons) {
+                    if slot.is_none()
+                        && let Some(button) = button(id).await
+                    {
+                        *slot = Some(button);
+                        changed = true;
                     }
-                    previous = registered;
+                }
+                if changed {
+                    crate::clear(&container);
+                    for button in buttons.iter().flatten() {
+                        container.append(button);
+                    }
                 }
                 glib::timeout_future(Duration::from_secs(2)).await;
             }

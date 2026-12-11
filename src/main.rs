@@ -110,6 +110,11 @@ async fn follow_mango(tags: gtk::Box, layout: gtk::Label, title: gtk::Label, hid
             &["mmsg".as_ref(), "watch".as_ref(), "all-monitors".as_ref()],
             gio::SubprocessFlags::STDOUT_PIPE,
         );
+        let disconnected = if process.is_err() && glib::find_program_in_path("mmsg").is_none() {
+            "Brak programu mmsg w PATH"
+        } else {
+            "Brak połączenia z MangoWC"
+        };
         if let Ok(process) = process {
             let Some(stdout) = process.stdout_pipe() else {
                 return;
@@ -144,7 +149,7 @@ async fn follow_mango(tags: gtk::Box, layout: gtk::Label, title: gtk::Label, hid
         clear(&tags);
         layout.set_label("");
         hidden.set_visible(false);
-        title.set_label("Brak połączenia z MangoWC");
+        update_label(&title, disconnected);
         glib::timeout_future(Duration::from_secs(2)).await;
     }
 }
