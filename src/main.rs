@@ -3,6 +3,7 @@ mod metrics;
 mod screen_colors;
 mod timer;
 mod tray;
+mod headphones;
 
 use gtk::{gio, glib, prelude::*};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -390,6 +391,7 @@ fn build(app: &gtk::Application) {
         right.append(&screen_colors::build());
     }
     right.append(&memory);
+    right.append(&headphones::build());
     right.append(&audio);
     bar.set_end_widget(Some(&right));
     window.set_child(Some(&bar));
