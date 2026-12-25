@@ -29,7 +29,14 @@
   color: #bdbdbd;
   padding: 2px 7px;
 }
-.bar .disconnected { background: #382626; color: #e0a0a0; }
+.bar .disconnected,
+.bar .network-menu.disconnected > button { background: #382626; color: #e0a0a0; }
+.network-menu popover > contents,
+.network-menu popover > arrow {
+  border: 1px solid alpha(currentColor, 0.22);
+  box-shadow: none;
+}
+.network-menu popover > contents { border-radius: 6px; padding: 3px; }
 .bar .title { color: #999; padding: 2px 6px; }
 .bar .tray-item { background: transparent; padding: 0 2px; }
 

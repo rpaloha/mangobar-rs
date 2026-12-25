@@ -3,7 +3,7 @@
 A status bar prototype for MangoWC, written in Rust with GTK4 and
 gtk4-layer-shell. It displays tags, the current layout and window title, the
 date and time, hidden windows, a system tray, network activity, CPU and RAM
-usage, and volume.
+usage, volume, and an audio spectrum visualizer.
 
 This GTK4 build is heavier than the original MangoBar on the author's setup.
 No comparative benchmark is available.
@@ -25,11 +25,22 @@ space for windows.
   [fzf-ultra](https://github.com/rpaloha/fzf-ultra) from
   `~/.local/bin/fzf-ultra toggle`.
 - Left-click a tag to switch to it. Right-click to toggle its visibility.
-- Click the network indicator to switch between the network name and transfer
-  rates. The network module uses `nmcli`.
+- Click the network indicator to open the Wi-Fi menu. Right-click it to switch
+  between the network name and transfer rates. The indicator reads
+  NetworkManager state over D-Bus.
+- To enable the Wi-Fi menu, create
+  `~/.config/mangobar-rs/wifi.json` with `interface`, `standard_uuid`, and
+  `six_ghz_uuid` string fields. Use two saved NetworkManager profiles for the
+  same Wi-Fi adapter, with the second profile for the 6 GHz network. The menu
+  marks the active profile and switches profiles with `nmcli`. Without this
+  file, left-click switches between the network name and transfer rates.
 - Click the volume indicator to mute or unmute. Scroll to adjust PipeWire volume
-  by 2 percentage points. The bar displays 100% at 156% PipeWire volume.
+  by 2 percentage points. The bar displays 100% at 182% PipeWire volume.
   The module uses `wpctl` and `pactl subscribe`.
+- The optional audio visualizer shows a 16-band spectrum of the default
+  PipeWire output monitor. It uses `parec` (from `libpulse`) and reconnects
+  through `pactl subscribe` when the default sink changes, for example when
+  switching headphone profiles. The widget is hidden if `parec` is unavailable.
 - The tray reads icons from an existing StatusNotifierWatcher and forwards
   Activate and ContextMenu requests. A built-in watcher and DBusMenu rendering
   are still pending.

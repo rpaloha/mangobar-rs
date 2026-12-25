@@ -7,14 +7,7 @@ pub fn build() -> gtk::MenuButton {
         .tooltip_text("Temperatura barwowa ekranu")
         .build();
     update_icon(&menu);
-    let weak_menu = menu.downgrade();
-    glib::timeout_add_seconds_local(1, move || {
-        let Some(menu) = weak_menu.upgrade() else {
-            return glib::ControlFlow::Break;
-        };
-        update_icon(&menu);
-        glib::ControlFlow::Continue
-    });
+    watch_phase(&menu);
 
     let popover = gtk::Popover::new();
     let controls = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -81,4 +74,36 @@ fn update_icon(menu: &gtk::MenuButton) {
     if menu.icon_name().as_deref() != Some(icon) {
         menu.set_icon_name(icon);
     }
+}
+
+/// Watches the phase file instead of polling it once per second.
+fn watch_phase(menu: &gtk::MenuButton) {
+    let path = glib::user_runtime_dir().join("mango-kolory/phase");
+    let file = gio::File::for_path(&path);
+    let monitor = match file.monitor_file(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE) {
+        Ok(monitor) => monitor,
+        Err(error) => {
+            eprintln!("mangobar-rs: phase monitor {}: {error}", path.display());
+            let menu = menu.downgrade();
+            glib::timeout_add_seconds_local(30, move || {
+                let Some(menu) = menu.upgrade() else {
+                    return glib::ControlFlow::Break;
+                };
+                update_icon(&menu);
+                glib::ControlFlow::Continue
+            });
+            return;
+        }
+    };
+    let menu = menu.downgrade();
+    monitor.connect_changed(move |_, _, _, _| {
+        if let Some(menu) = menu.upgrade() {
+            update_icon(&menu);
+        }
+    });
+    // Signal handlers do not keep the monitor alive, so hold it in a task that never finishes.
+    glib::MainContext::default().spawn_local(async move {
+        let _monitor = monitor;
+        std::future::pending::<()>().await;
+    });
 }

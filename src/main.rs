@@ -3,6 +3,8 @@ mod metrics;
 mod screen_colors;
 mod timer;
 mod tray;
+mod visualizer;
+mod wifi_band;
 mod headphones;
 
 use gtk::{gio, glib, prelude::*};
@@ -64,103 +66,188 @@ fn clear(box_: &gtk::Box) {
     }
 }
 
-fn update_tags(container: &gtk::Box, tags: &[Tag]) {
-    clear(container);
-    for tag in tags
+struct TagButton {
+    index: u32,
+    button: gtk::Button,
+}
+
+fn set_class(widget: &gtk::Widget, class: &str, enabled: bool) {
+    if enabled == widget.has_css_class(class) {
+        return;
+    }
+    if enabled {
+        widget.add_css_class(class);
+    } else {
+        widget.remove_css_class(class);
+    }
+}
+
+fn apply_tag(button: &gtk::Button, tag: &Tag) {
+    let text = tag.name.clone().unwrap_or_else(|| match tag.index {
+        4 => "编".to_owned(),
+        5 => "网".to_owned(),
+        index => index.to_string(),
+    });
+    if button.label().as_deref() != Some(text.as_str()) {
+        button.set_label(&text);
+    }
+    set_class(button.upcast_ref(), "occupied", tag.client_count > 0);
+    set_class(button.upcast_ref(), "active", tag.is_active);
+    set_class(button.upcast_ref(), "urgent", tag.is_urgent);
+}
+
+fn tag_button(tag: &Tag) -> gtk::Button {
+    let button = gtk::Button::new();
+    button.add_css_class("tag");
+    let command = format!("view,{}", tag.index);
+    button.connect_clicked(move |_| {
+        run_command(&["mmsg", "dispatch", &command].map(OsStr::new));
+    });
+    let right = gtk::GestureClick::new();
+    right.set_button(3);
+    let command = format!("toggleview,{}", tag.index);
+    right.connect_released(move |_, _, _, _| {
+        run_command(&["mmsg", "dispatch", &command].map(OsStr::new));
+    });
+    button.add_controller(right);
+    button
+}
+
+fn children(container: &gtk::Box) -> Vec<gtk::Widget> {
+    let mut children = Vec::new();
+    let mut child = container.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        children.push(widget);
+    }
+    children
+}
+
+/// Reuses existing tag buttons so changing workspace does not rebuild the row.
+fn update_tags(container: &gtk::Box, cache: &mut Vec<TagButton>, tags: &[Tag]) {
+    let visible: Vec<&Tag> = tags
         .iter()
         .filter(|tag| tag.is_active || tag.is_urgent || tag.client_count > 0)
-    {
-        let text = tag.name.clone().unwrap_or_else(|| match tag.index {
-            4 => "编".to_owned(),
-            5 => "网".to_owned(),
-            index => index.to_string(),
-        });
-        let button = gtk::Button::with_label(&text);
-        button.add_css_class("tag");
-        if tag.client_count > 0 {
-            button.add_css_class("occupied");
+        .collect();
+    cache.retain(|entry| {
+        let keep = visible.iter().any(|tag| tag.index == entry.index);
+        if !keep {
+            container.remove(&entry.button);
         }
-        if tag.is_active {
-            button.add_css_class("active");
+        keep
+    });
+    for tag in &visible {
+        if !cache.iter().any(|entry| entry.index == tag.index) {
+            let button = tag_button(tag);
+            container.append(&button);
+            cache.push(TagButton {
+                index: tag.index,
+                button,
+            });
         }
-        if tag.is_urgent {
-            button.add_css_class("urgent");
+    }
+    for tag in &visible {
+        if let Some(entry) = cache.iter().find(|entry| entry.index == tag.index) {
+            apply_tag(&entry.button, tag);
         }
-        let command = format!("view,{}", tag.index);
-        button.connect_clicked(move |_| {
-            run_command(&[
-                OsStr::new("mmsg"),
-                OsStr::new("dispatch"),
-                OsStr::new(&command),
-            ]);
-        });
-        let right = gtk::GestureClick::new();
-        right.set_button(3);
-        let command = format!("toggleview,{}", tag.index);
-        right.connect_released(move |_, _, _, _| {
-            run_command(&["mmsg", "dispatch", &command].map(OsStr::new));
-        });
-        button.add_controller(right);
-        container.append(&button);
+    }
+    let desired: Vec<gtk::Widget> = visible
+        .iter()
+        .filter_map(|tag| {
+            cache
+                .iter()
+                .find(|entry| entry.index == tag.index)
+                .map(|entry| entry.button.clone().upcast())
+        })
+        .collect();
+    if children(container) != desired {
+        let mut previous = None;
+        for widget in &desired {
+            container.reorder_child_after(widget, previous.as_ref());
+            previous = Some(widget.clone());
+        }
     }
 }
 
 async fn follow_mango(tags: gtk::Box, layout: gtk::Label, title: gtk::Label, hidden: gtk::Label) {
+    let mut backoff = Duration::from_secs(2);
+    let mut failing: Option<String> = None;
+    let mut cache: Vec<TagButton> = Vec::new();
     loop {
-        let process = gio::Subprocess::newv(
-            &["mmsg".as_ref(), "watch".as_ref(), "all-monitors".as_ref()],
-            gio::SubprocessFlags::STDOUT_PIPE,
-        );
-        let disconnected = if process.is_err() && glib::find_program_in_path("mmsg").is_none() {
+        let disconnected = if glib::find_program_in_path("mmsg").is_none() {
             "Brak programu mmsg w PATH"
         } else {
             "Brak połączenia z MangoWC"
         };
-        if let Ok(process) = process {
-            let Some(stdout) = process.stdout_pipe() else {
-                return;
-            };
-            let reader = gio::DataInputStream::new(&stdout);
-            let mut previous = Vec::new();
-            while let Ok(Some(line)) = reader.read_line_utf8_future(glib::Priority::DEFAULT).await {
-                let Ok(status) = serde_json::from_str::<MonitorList>(&line) else {
-                    continue;
+        let failure = match gio::Subprocess::newv(
+            &["mmsg".as_ref(), "watch".as_ref(), "all-monitors".as_ref()],
+            gio::SubprocessFlags::STDOUT_PIPE,
+        ) {
+            Ok(process) => {
+                let failure = if let Some(stdout) = process.stdout_pipe() {
+                    if failing.take().is_some() {
+                        eprintln!("mangobar-rs: mmsg watch: reconnected");
+                    }
+                    backoff = Duration::from_secs(2);
+                    let reader = gio::DataInputStream::new(&stdout);
+                    let mut previous = Vec::new();
+                    while let Ok(Some(line)) =
+                        reader.read_line_utf8_future(glib::Priority::DEFAULT).await
+                    {
+                        let Ok(status) = serde_json::from_str::<MonitorList>(&line) else {
+                            continue;
+                        };
+                        let Some(monitor) =
+                            status.monitors.into_iter().find(|monitor| monitor.active)
+                        else {
+                            continue;
+                        };
+                        if previous != monitor.tags {
+                            update_tags(&tags, &mut cache, &monitor.tags);
+                            previous = monitor.tags;
+                        }
+                        update_label(&layout, &monitor.layout_symbol);
+                        hidden.set_visible(monitor.hide_clients > 0);
+                        update_label(&hidden, &format!(" {}", monitor.hide_clients));
+                        let window_title = monitor
+                            .active_client
+                            .as_ref()
+                            .map_or("", |client| client.title.as_str());
+                        if title.label() != window_title {
+                            title.set_label(window_title);
+                        }
+                    }
+                    Some("stream ended".to_owned())
+                } else {
+                    Some("no stdout pipe".to_owned())
                 };
-                let Some(monitor) = status.monitors.into_iter().find(|monitor| monitor.active)
-                else {
-                    continue;
-                };
-                if previous != monitor.tags {
-                    update_tags(&tags, &monitor.tags);
-                    previous = monitor.tags;
-                }
-                update_label(&layout, &monitor.layout_symbol);
-                hidden.set_visible(monitor.hide_clients > 0);
-                update_label(&hidden, &format!(" {}", monitor.hide_clients));
-                let window_title = monitor
-                    .active_client
-                    .as_ref()
-                    .map_or("", |client| client.title.as_str());
-                if title.label() != window_title {
-                    title.set_label(window_title);
-                }
+                process.force_exit();
+                failure
             }
-            process.force_exit();
-        }
+            Err(error) => Some(error.to_string()),
+        };
         clear(&tags);
+        cache.clear();
         layout.set_label("");
         hidden.set_visible(false);
         update_label(&title, disconnected);
-        glib::timeout_future(Duration::from_secs(2)).await;
+        if let Some(reason) = failure {
+            if failing.as_deref() != Some(reason.as_str()) {
+                eprintln!("mangobar-rs: mmsg watch: {reason}; retrying with backoff");
+                failing = Some(reason);
+            }
+            glib::timeout_future(backoff).await;
+            backoff = (backoff * 2).min(Duration::from_secs(60));
+        }
     }
 }
 
 fn update_clocks(date: &gtk::MenuButton, clock: &gtk::Label) {
     if let Ok(now) = glib::DateTime::now_local() {
-        if let Ok(text) = now.format(" %b%d·%A") {
-            if date.label().as_deref() != Some(text.as_str()) {
-                date.set_label(&text);
-            }
+        if let Ok(text) = now.format(" %b%d·%A")
+            && date.label().as_deref() != Some(text.as_str())
+        {
+            date.set_label(&text);
         }
         if let Ok(text) = now.format(" %H:%M") {
             update_label(clock, &text);
@@ -370,7 +457,20 @@ fn build(app: &gtk::Application) {
             glib::ControlFlow::Continue
         }
     });
-    bar.set_center_widget(Some(&date));
+    let center = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let mut visualizer_balance = 0;
+    if let Some(visualizer) = visualizer::build() {
+        let (_, width, _, _) = visualizer.measure(gtk::Orientation::Horizontal, -1);
+        visualizer_balance = width + 4;
+        center.append(&visualizer);
+    }
+    center.append(&date);
+    if visualizer_balance > 0 {
+        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        spacer.set_size_request(visualizer_balance, -1);
+        center.append(&spacer);
+    }
+    bar.set_center_widget(Some(&center));
 
     let right = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let hidden = label("", "chip");
@@ -378,7 +478,9 @@ fn build(app: &gtk::Application) {
     let tray = tray::build();
     let network = metrics::network(label("󰖪", "value"));
     let cpu = label(" —", "chip");
+    cpu.add_css_class("white-widget");
     let memory = label(" —", "chip");
+    memory.add_css_class("white-widget");
     metrics::system_usage(cpu.clone(), memory.clone());
     let audio = metrics::audio(label("󰝟 —", "value"));
     right.append(&hidden);
@@ -397,10 +499,14 @@ fn build(app: &gtk::Application) {
     window.set_child(Some(&bar));
     let style = gtk::CssProvider::new();
     let mut css = include_str!("../style.css").to_owned();
-    let theme = glib::user_config_dir().join("mangobar-rs/calendar.css");
-    if let Ok(theme_css) = std::fs::read_to_string(theme) {
-        css.push('\n');
+    let config_dir = glib::user_config_dir().join("mangobar-rs");
+    if let Ok(theme_css) = std::fs::read_to_string(config_dir.join("style.css")) {
+        css.clear();
         css.push_str(&theme_css);
+    }
+    if let Ok(cal_css) = std::fs::read_to_string(config_dir.join("calendar.css")) {
+        css.push('\n');
+        css.push_str(&cal_css);
     }
     style.load_from_data(&css);
     gtk::style_context_add_provider_for_display(

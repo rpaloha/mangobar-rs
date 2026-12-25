@@ -30,7 +30,7 @@ fn pixels(object: &gio::DBusProxy) -> Option<gdk::MemoryTexture> {
                 && data.len() == *w as usize * *h as usize * 4
         })
         .min_by_key(|(w, h, _)| (w.max(h) - 15).abs())?;
-    for pixel in bytes.chunks_exact_mut(4) {
+    for pixel in bytes.as_chunks_mut::<4>().0 {
         pixel.rotate_left(1);
     }
     Some(gdk::MemoryTexture::new(
@@ -63,9 +63,7 @@ async fn button(identifier: &str) -> Option<gtk::Button> {
             identifier.split_at(i)
         });
     let item = proxy(name, path, "org.kde.StatusNotifierItem").await?;
-    if item.name_owner().is_none() {
-        return None;
-    }
+    item.name_owner()?;
     let image = if let Some(name) = property::<String>(&item, "IconName").filter(|s| !s.is_empty())
     {
         gtk::Image::from_icon_name(&name)
