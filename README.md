@@ -47,6 +47,35 @@ space for windows.
 
 Some icons require a font with Nerd Fonts glyphs.
 
+## Mail
+
+The optional envelope indicator shows the number of new unread inbox messages
+reported by a command of your choice. Enable it by creating
+`~/.config/mangobar-rs/mail.json`:
+
+```json
+{
+  "command": ["unread-mail"],
+  "accounts": [
+    { "id": "work", "label": "Work" },
+    { "id": "personal", "label": "Personal" }
+  ],
+  "click": ["alacritty", "-e", "mymua"],
+  "reset_on_click": true,
+  "refresh_seconds": 180
+}
+```
+
+`command` is executed directly without a shell and must print one JSON object
+with an integer for each configured account id and an optional `errors` list,
+for example `{"work": 1, "personal": 4, "errors": []}`. Use absolute paths or
+program names available on `PATH`. The badge shows only unread messages above
+the last acknowledged baseline: clicking runs `click` and, when
+`reset_on_click` is true, resets the counter to zero. The baseline is saved in
+`~/.local/state/mangobar-rs/mail-seen.json`, so new unread mail raises the badge
+again. Hover for the per-account breakdown. Without `mail.json` the widget is
+hidden.
+
 ## Calendar and timer
 
 Click the date to open the month calendar. Choose **Cały rok** to browse the

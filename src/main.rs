@@ -1,4 +1,5 @@
 mod holidays;
+mod mail;
 mod metrics;
 mod screen_colors;
 mod timer;
@@ -486,6 +487,9 @@ fn build(app: &gtk::Application) {
     right.append(&hidden);
     right.append(&tray);
     right.append(&network);
+    if let Some(mail) = mail::build() {
+        right.append(&mail);
+    }
     right.append(&cpu);
     right.append(&clock);
     right.append(&timer::build());

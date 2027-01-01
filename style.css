@@ -85,3 +85,6 @@
 
 .bar .timer-expired > button,
 .bar .timer-expired > button:hover { background: #663838; color: #fff; font-weight: bold; }
+
+.bar .mail-widget.mail-unread { color: #d0d0d0; font-weight: bold; }
+.bar .mail-widget.mail-error { background: #382626; color: #e0a0a0; }
