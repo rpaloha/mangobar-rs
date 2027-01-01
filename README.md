@@ -66,15 +66,23 @@ reported by a command of your choice. Enable it by creating
 }
 ```
 
-`command` is executed directly without a shell and must print one JSON object
-with an integer for each configured account id and an optional `errors` list,
-for example `{"work": 1, "personal": 4, "errors": []}`. Use absolute paths or
-program names available on `PATH`. The badge shows only unread messages above
-the last acknowledged baseline: clicking runs `click` and, when
-`reset_on_click` is true, resets the counter to zero. The baseline is saved in
-`~/.local/state/mangobar-rs/mail-seen.json`, so new unread mail raises the badge
-again. Hover for the per-account breakdown. Without `mail.json` the widget is
-hidden.
+MangoBar does not ship a mail client or an unread counter. Both are
+user-provided:
+
+- `command` is executed directly without a shell and must print one JSON object
+  with an integer for each configured account id and an optional `errors` list,
+  for example `{"work": 1, "personal": 4, "errors": []}`. Point it at your own
+  script or tool that reads your mail accounts. Use absolute paths or program
+  names available on `PATH`.
+- `click` is an optional command that opens your own mail client, for example
+  `["thunderbird"]` or `["alacritty", "-e", "neomutt"]`. Leave it empty if you
+  only want clicking to reset the counter.
+
+The badge shows only unread messages above the last acknowledged baseline:
+clicking runs `click` and, when `reset_on_click` is true, resets the counter to
+zero. The baseline is saved in `~/.local/state/mangobar-rs/mail-seen.json`, so
+new unread mail raises the badge again. Hover for the per-account breakdown.
+Without `mail.json` the widget is hidden.
 
 ## Calendar and timer
 
